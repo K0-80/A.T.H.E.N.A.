@@ -1,0 +1,4 @@
+/build/
+/out/
+/assets/models/*.onnx
+/assets/models/*.download

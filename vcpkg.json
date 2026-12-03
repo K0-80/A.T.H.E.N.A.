@@ -1,0 +1,16 @@
+{
+  "name": "handmotioncap",
+  "version-string": "0.1.0",
+  "dependencies": [
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": [
+        "highgui",
+        "msmf",
+        "win32ui"
+      ]
+    },
+    "onnxruntime"
+  ]
+}

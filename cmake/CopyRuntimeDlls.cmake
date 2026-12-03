@@ -1,0 +1,15 @@
+if(NOT DEFINED DESTINATION)
+    message(FATAL_ERROR "CopyRuntimeDlls.cmake requires DESTINATION.")
+endif()
+
+if(NOT DEFINED RUNTIME_DLLS OR RUNTIME_DLLS STREQUAL "")
+    return()
+endif()
+
+string(REPLACE "|" ";" runtime_dlls "${RUNTIME_DLLS}")
+foreach(runtime_dll IN LISTS runtime_dlls)
+    if(NOT EXISTS "${runtime_dll}")
+        message(FATAL_ERROR "Runtime dependency does not exist: ${runtime_dll}")
+    endif()
+    file(COPY "${runtime_dll}" DESTINATION "${DESTINATION}")
+endforeach()
