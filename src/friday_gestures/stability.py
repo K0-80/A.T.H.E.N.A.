@@ -1,3 +1,6 @@
+from math import isfinite
+
+
 class GestureStabilizer:
     """Require consecutive matching frames and emit only state changes."""
 
@@ -23,3 +26,38 @@ class GestureStabilizer:
             self._last_emitted = label
             return label
         return None
+
+
+class GestureTriggerWindow:
+    """Keep a one-shot gesture trigger active for a bounded time."""
+
+    def __init__(self, duration_seconds: float = 1.0) -> None:
+        if not isfinite(duration_seconds) or duration_seconds <= 0.0:
+            raise ValueError("duration_seconds must be greater than zero")
+        self.duration_seconds = duration_seconds
+        self._expires_at: float | None = None
+
+    def activate(self, now: float) -> None:
+        if not isfinite(now):
+            raise ValueError("now must be finite")
+        self._expires_at = now + self.duration_seconds
+
+    def remaining(self, now: float) -> float:
+        if not isfinite(now):
+            raise ValueError("now must be finite")
+        if self._expires_at is None:
+            return 0.0
+        remaining = self._expires_at - now
+        if remaining <= 0.0:
+            self._expires_at = None
+            return 0.0
+        return remaining
+
+    def consume(self, now: float) -> bool:
+        if self.remaining(now) <= 0.0:
+            return False
+        self._expires_at = None
+        return True
+
+    def reset(self) -> None:
+        self._expires_at = None

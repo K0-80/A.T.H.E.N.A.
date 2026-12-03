@@ -1,70 +1,84 @@
-# Using F.R.I.D.A.Y. Gesture Recognition
+# F.R.I.D.A.Y. Custom Gesture Lab
 
-This app reads one hand from a local webcam, confirms a pose across several frames, and prints changes to the console. It currently recognizes open palm, fist, thumbs up, thumbs down, peace/V sign, and pointing. Unclear poses are reported as `unknown`; a missing hand is reported as `no hand`.
+This Windows desktop app lets you record your own static hand gestures, train a lightweight local landmark classifier, and optionally map each gesture to a PowerShell command. It uses MediaPipe for hand detection and 3D landmarks only; the pretrained canned gesture recognizer is not used.
 
-## Requirements
+## Requirements and setup
 
+- Windows 10/11
 - Python 3.10, 3.11, 3.12, or 3.13
 - A webcam
-- Windows, macOS, or Linux with a working OpenCV camera backend
 
-MediaPipe performs hand-landmark inference locally. The app does not upload camera frames.
-On first run, it downloads the official MediaPipe hand-landmarker model to the local user cache and verifies its SHA-256 before use. Later runs use the cached model.
-The model file is served from [Google's MediaPipe model storage](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task).
-
-## Setup
-
-From the repository root, create and activate a virtual environment:
+Create a virtual environment and install the app from the repository root:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-```
-
-On macOS or Linux, activate it with:
-
-```sh
-source .venv/bin/activate
-```
-
-Install the project in editable mode. This installs the runtime dependencies but does not build an installer; source changes are available immediately:
-
-```sh
 python -m pip install -e .
 ```
 
-## Run
+Run the GUI:
 
-Start the app from the repository root:
-
-```sh
+```powershell
 python -m friday_gestures
 ```
 
-Hold a gesture steadily in view. The camera preview shows the detected hand landmarks, and the console prints a gesture after it has remained stable for five consecutive frames. Press `q` or `Esc` in the preview window to stop.
+If needed, choose a different camera:
 
-Choose another camera by device index:
-
-```sh
+```powershell
 python -m friday_gestures --camera-index 1
 ```
 
-Disable the preview window (for example, when running headless):
+The first launch downloads MediaPipe's hand-landmark model to your local app-data folder and verifies its SHA-256. The gesture classifier itself is trained only from your saved examples.
 
-```sh
-python -m friday_gestures --no-preview
+MediaPipe may print an internal Clearcut telemetry warning (including `FAILED_PRECONDITION`) to the console. It is separate from landmark inference; if the preview and live status keep updating, gesture recognition is still running.
+
+## Record and train gestures
+
+1. Type a gesture name, such as `peace`, and click **Add label**.
+2. Select its row in the gesture table and hold the pose clearly in the preview.
+3. Click **Capture Sample** once per example. Move your hand closer and farther away, rotate it, and capture both palm-facing and back-of-hand-facing views when those should mean the same gesture.
+4. Capture examples for at least two of your custom gesture classes. **Other / unknown** is reserved for the app and is not available for sample capture.
+5. Click **Train model**. New captures are saved locally and do not affect live recognition until you train the model.
+
+To remove a custom gesture, select its table row and click **Remove gesture**. It is removed immediately along with its samples and PowerShell action; the required **Other / unknown** class cannot be removed. Negative samples already saved under that class are preserved and continue to help reject false matches.
+
+The features use all 21 MediaPipe landmarks, including estimated relative depth (`z`), normalized for hand position, scale, and 3D rotation. The preview colors landmarks by relative depth (peach closer, blue farther). It does not save camera images. Collect multiple examples for each label and keep the whole hand visible with even lighting.
+
+Recognition diagnostics remain visible below the preview and show the nearest-example match score, distance, runner-up class, and class margin. These are classifier diagnostics, **not measured accuracy percentages**. A pose is rejected as `unknown` when it is too far from saved examples or too close to another class. Capture varied examples of each custom gesture, including different distances and rotations, to reduce unwanted matches.
+
+The classifier recognizes still poses, not movement sequences.
+
+## Set the trigger gesture
+
+Choose **None** as the **Trigger gesture** to run action gestures directly, or select a trained custom gesture to require that pose first. With a trigger selected, perform an action gesture within the configured trigger window after it is recognized; the window then expires and must be opened again by repeating the trigger gesture. The confirmation sound is played when the trigger pose is confirmed if that setting is enabled. Trigger selection and timeout are saved for the next launch.
+
+## Assign PowerShell actions
+
+1. Select a non-trigger custom gesture in **PowerShell action**.
+2. Enter a PowerShell script. Changes save automatically after a short pause; the indicator beside the heading reports the save state. Clearing the editor removes that gesture's command.
+3. Leave command execution disarmed while collecting samples and testing.
+4. Click **Enable actions** at the bottom of the window when you are ready. It changes to **Disable actions** while enabled and always starts disabled after relaunch.
+
+Commands run without a per-trigger confirmation while the global arm switch is on. A command launches once for a stable action gesture after the selected trigger, or directly when **None** is selected—not on every camera frame. Scripts run under your current Windows account in a non-interactive `powershell.exe` process; they are not elevated. The status line shows the latest command output and exit code. Disarm before editing or testing mappings. Review scripts carefully: PowerShell can modify files, settings, and other parts of your system.
+
+## Recognition settings
+
+The scrollable **Settings** section lets you adjust the maximum landmark distance, minimum class margin, trigger-window duration, and number of nearest examples used per gesture class. Valid changes save and apply when you leave a field or press Enter. **Match** remains a diagnostic derived from distance, not a separate threshold. The confirmation-sound toggle is enabled by default; playback uses Windows' built-in sound player.
+
+## Local data and development
+
+Gesture samples and PowerShell mappings are stored outside the repository in:
+
+```text
+%LOCALAPPDATA%\F.R.I.D.A.Y.\
 ```
 
-When running without a preview, press `Ctrl+C` in the console to stop.
+The dataset is `gesture-data.json`, action mappings are `actions.json`, and the trigger and recognition settings are stored in `settings.json`. Back these up before editing them manually.
 
-## Development
+Run tests without opening the GUI or executing any PowerShell commands:
 
-Run the classifier and stability tests without a camera:
-
-```sh
+```powershell
 python -m unittest discover -s tests -v
 ```
 
-The geometric rules are in `src/friday_gestures/classifier.py`; ambiguous or partially formed poses return `unknown`. Add new static gesture rules there and add regression cases to `tests/test_classifier.py`. The frame-confirmation threshold is in `src/friday_gestures/app.py`.
-
-This first version intentionally recognizes static poses only. It does not execute PC actions, save video, or include an installer.
+The GUI uses a minimal Catppuccin Macchiato palette. The full camera frame is fitted inside the preview without cropping. Installer packaging and dynamic gestures are not included yet.

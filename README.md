@@ -1,5 +1,5 @@
 # F.R.I.D.A.Y.
 
-A local Python webcam app that recognizes a starter set of hand gestures and prints stable detections to the console. It uses MediaPipe for hand landmarks and OpenCV for camera capture.
+A Windows Python GUI for recording custom webcam gestures and assigning optional PowerShell actions. Stack: Tkinter, OpenCV, Pillow, MediaPipe HandLandmarker, and a local 3D landmark classifier.
 
-See the [usage guide](docs/README.md) for setup and run instructions.
+See the [usage guide](docs/README.md) for setup and training instructions.

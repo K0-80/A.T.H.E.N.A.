@@ -1,85 +1,85 @@
 import unittest
-from typing import AbstractSet
 
-from friday_gestures.classifier import UNKNOWN, classify_landmarks
+from friday_gestures.classifier import CustomGestureClassifier, format_prediction
+from friday_gestures.features import FEATURE_COUNT
+from friday_gestures.storage import GestureSample, OTHER_GESTURE
 
 
-def make_hand(
-    extended: AbstractSet[str] = frozenset(),
-    thumb: str = "tucked",
-) -> list[tuple[float, float]]:
-    points = [(0.5, 0.7)] * 21
-    points[0] = (0.5, 0.8)
-    points[1] = (0.4, 0.7)
-    points[2] = (0.38, 0.63)
-    points[3] = (0.42, 0.58)
-    points[4] = (0.46, 0.56)
+class CustomGestureClassifierTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.samples = [
+            GestureSample("thumbs up", (0.0,) * FEATURE_COUNT),
+            GestureSample("thumbs up", (0.01,) * FEATURE_COUNT),
+            GestureSample("peace", (0.5,) * FEATURE_COUNT),
+            GestureSample("peace", (0.51,) * FEATURE_COUNT),
+        ]
+        self.classifier = CustomGestureClassifier(self.samples)
 
-    chains = {
-        "index": (5, 6, 7, 8),
-        "middle": (9, 10, 11, 12),
-        "ring": (13, 14, 15, 16),
-        "pinky": (17, 18, 19, 20),
-    }
-    for offset, (name, (mcp, pip, dip, tip)) in enumerate(chains.items()):
-        x = 0.36 + offset * 0.09
-        points[mcp] = (x, 0.58)
-        if name in extended:
-            points[pip] = (x, 0.48)
-            points[dip] = (x, 0.38)
-            points[tip] = (x, 0.28)
-        else:
-            points[pip] = (x, 0.48)
-            points[dip] = (x + 0.09, 0.48)
-            points[tip] = (x + 0.09, 0.57)
+    def test_selects_the_nearest_user_trained_gesture(self) -> None:
+        prediction = self.classifier.predict((0.02,) * FEATURE_COUNT)
+        self.assertEqual("thumbs up", prediction.label)
+        self.assertGreater(prediction.similarity, 0.8)
+        self.assertEqual("peace", prediction.runner_up_label)
 
-    if thumb == "up":
-        points[2], points[3], points[4] = (
-            (0.39, 0.64),
-            (0.39, 0.52),
-            (0.39, 0.40),
+    def test_rejects_pose_too_far_from_any_saved_example(self) -> None:
+        prediction = self.classifier.predict((2.0,) * FEATURE_COUNT)
+        self.assertEqual("unknown", prediction.label)
+        self.assertIn("farther", prediction.rejection_reason)
+
+    def test_rejects_pose_equally_close_to_two_classes(self) -> None:
+        classifier = CustomGestureClassifier(
+            [
+                GestureSample("thumbs up", (0.0,) * FEATURE_COUNT),
+                GestureSample("peace", (0.2,) * FEATURE_COUNT),
+            ]
         )
-    elif thumb == "down":
-        points[2], points[3], points[4] = (
-            (0.39, 0.46),
-            (0.39, 0.58),
-            (0.39, 0.70),
+        prediction = classifier.predict((0.1,) * FEATURE_COUNT)
+        self.assertEqual("unknown", prediction.label)
+        self.assertIn("margin", prediction.rejection_reason)
+
+    def test_other_class_never_becomes_an_actionable_label(self) -> None:
+        classifier = CustomGestureClassifier(
+            [
+                GestureSample("thumbs up", (0.5,) * FEATURE_COUNT),
+                GestureSample(OTHER_GESTURE, (0.0,) * FEATURE_COUNT),
+            ]
         )
-    elif thumb == "open":
-        points[2], points[3], points[4] = (
-            (0.39, 0.62),
-            (0.29, 0.57),
-            (0.19, 0.52),
+        prediction = classifier.predict((0.0,) * FEATURE_COUNT)
+        self.assertEqual("unknown", prediction.label)
+        self.assertIn("Other", prediction.rejection_reason)
+
+    def test_other_unknown_without_spaces_is_also_reserved(self) -> None:
+        classifier = CustomGestureClassifier(
+            [
+                GestureSample("thumbs up", (0.5,) * FEATURE_COUNT),
+                GestureSample("Other/Unknown", (0.0,) * FEATURE_COUNT),
+            ]
         )
-    return points
+        prediction = classifier.predict((0.0,) * FEATURE_COUNT)
+        self.assertEqual("unknown", prediction.label)
+        self.assertIn("Other", prediction.rejection_reason)
 
-
-class ClassifierTests(unittest.TestCase):
-    def test_recognizes_supported_static_gestures(self) -> None:
-        cases = (
-            ("open palm", {"index", "middle", "ring", "pinky"}, "open"),
-            ("fist", set(), "tucked"),
-            ("thumbs up", set(), "up"),
-            ("thumbs down", set(), "down"),
-            ("peace", {"index", "middle"}, "tucked"),
-            ("pointing", {"index"}, "tucked"),
+    def test_requires_two_sampled_classes_before_recognizing(self) -> None:
+        classifier = CustomGestureClassifier(
+            [GestureSample("thumbs up", (0.0,) * FEATURE_COUNT)]
         )
-        for expected, fingers, thumb in cases:
-            with self.subTest(gesture=expected):
-                self.assertEqual(expected, classify_landmarks(make_hand(fingers, thumb)))
+        prediction = classifier.predict((0.0,) * FEATURE_COUNT)
+        self.assertEqual("unknown", prediction.label)
+        self.assertFalse(classifier.trained)
 
-    def test_rejects_ambiguous_partial_pose(self) -> None:
-        hand = make_hand({"index", "middle", "ring"}, "open")
-        self.assertEqual(UNKNOWN, classify_landmarks(hand))
-
-    def test_rejects_landmarks_for_tiny_hand(self) -> None:
-        hand = make_hand({"index", "middle", "ring", "pinky"}, "open")
-        hand = [(x * 0.02, y * 0.02) for x, y in hand]
-        self.assertEqual(UNKNOWN, classify_landmarks(hand))
-
-    def test_requires_exactly_21_landmarks(self) -> None:
+    def test_accepts_configured_neighbor_count_and_rejects_non_positive_values(self) -> None:
+        classifier = CustomGestureClassifier(self.samples, neighbors_per_class=1)
+        self.assertEqual(1, classifier.neighbors_per_class)
         with self.assertRaises(ValueError):
-            classify_landmarks([(0.0, 0.0)] * 20)
+            CustomGestureClassifier(self.samples, neighbors_per_class=0)
+
+    def test_formats_similarity_and_rejection_details(self) -> None:
+        prediction = self.classifier.predict((2.0,) * FEATURE_COUNT)
+        log_line = format_prediction(prediction)
+        self.assertIn("distance=", log_line)
+        self.assertIn("nearest=peace", log_line)
+        self.assertIn("runner-up=thumbs up", log_line)
+        self.assertIn("reason=", log_line)
 
 
 if __name__ == "__main__":

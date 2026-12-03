@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
+from friday_gestures.paths import user_data_dir
 
 MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
@@ -16,9 +17,7 @@ MODEL_FILENAME = "hand_landmarker.task"
 
 
 def _default_cache_dir() -> Path:
-    if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
-        return Path(os.environ["LOCALAPPDATA"]) / "F.R.I.D.A.Y." / "models"
-    return Path.home() / ".cache" / "friday-gestures" / "models"
+    return user_data_dir() / "models"
 
 
 def _has_expected_hash(path: Path) -> bool:
