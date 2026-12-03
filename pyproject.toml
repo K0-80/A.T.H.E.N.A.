@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "friday-gestures"
+version = "0.1.0"
+description = "Local webcam hand-gesture recognition for F.R.I.D.A.Y."
+readme = "README.md"
+requires-python = ">=3.10,<3.14"
+dependencies = [
+    "mediapipe>=0.10.18,<0.11",
+    "opencv-contrib-python>=4.10,<5",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

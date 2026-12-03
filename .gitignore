@@ -1,4 +1,8 @@
-/build/
-/out/
-/assets/models/*.onnx
-/assets/models/*.download
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
