@@ -4,12 +4,10 @@
 
 </div>
 
-  <p>A Windows desktop app for training custom webcam hand poses and mapping a trigger-then-action gesture sequence to optional PowerShell commands.
+  <p>A Windows desktop app for training custom hand gestures captured  on  a  webcam and mapping them  to PowerShell commands.
    <a href="https://github.com/K0-80/A.T.H.E.N.A./releases">Download Here!</a>.
   </p>
 
-
- 
 
 
 <img width="1102" height="719" alt="{1F7DF50F-FB7A-42DF-906F-1978DFB0F3E2}" src="https://github.com/user-attachments/assets/d9d76cbc-0ec0-4c3d-acfc-f25d55b861ae" />
