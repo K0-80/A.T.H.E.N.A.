@@ -80,6 +80,7 @@ class UserDataStoreTests(unittest.TestCase):
         self.assertEqual(1.0, settings.trigger_timeout_seconds)
         self.assertTrue(settings.play_confirm_sound)
         self.assertEqual("balanced", settings.performance_mode)
+        self.assertTrue(settings.pause_background_ui_updates)
 
     def test_rejects_unknown_performance_profile(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

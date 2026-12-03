@@ -22,6 +22,7 @@ DEFAULT_MIN_CLASS_MARGIN = 0.01
 DEFAULT_NEIGHBORS_PER_CLASS = 5
 DEFAULT_TRIGGER_TIMEOUT_SECONDS = 1.0
 DEFAULT_PLAY_CONFIRM_SOUND = True
+DEFAULT_PAUSE_BACKGROUND_UI_UPDATES = True
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class GestureSettings:
     play_confirm_sound: bool = DEFAULT_PLAY_CONFIRM_SOUND
     trigger_label: str | None = None
     performance_mode: str = DEFAULT_PERFORMANCE_MODE
+    pause_background_ui_updates: bool = DEFAULT_PAUSE_BACKGROUND_UI_UPDATES
 
 
 class UserDataStore:
@@ -194,6 +196,15 @@ class UserDataStore:
             raise ValueError(
                 f"Invalid performance_mode setting: {self.settings_path}"
             )
+        pause_background_ui_updates = data.get(
+            "pause_background_ui_updates",
+            DEFAULT_PAUSE_BACKGROUND_UI_UPDATES,
+        )
+        if not isinstance(pause_background_ui_updates, bool):
+            raise ValueError(
+                "Invalid pause_background_ui_updates setting: "
+                f"{self.settings_path}"
+            )
 
         return GestureSettings(
             max_distance=max_distance,
@@ -203,6 +214,7 @@ class UserDataStore:
             play_confirm_sound=play_confirm_sound,
             trigger_label=trigger_label,
             performance_mode=performance_mode,
+            pause_background_ui_updates=pause_background_ui_updates,
         )
 
     def save_settings(self, settings: GestureSettings) -> None:
@@ -218,6 +230,7 @@ class UserDataStore:
                 "trigger_timeout_seconds": settings.trigger_timeout_seconds,
                 "play_confirm_sound": settings.play_confirm_sound,
                 "performance_mode": settings.performance_mode,
+                "pause_background_ui_updates": settings.pause_background_ui_updates,
             },
         )
 
@@ -237,6 +250,7 @@ class UserDataStore:
                 play_confirm_sound=settings.play_confirm_sound,
                 trigger_label=label,
                 performance_mode=settings.performance_mode,
+                pause_background_ui_updates=settings.pause_background_ui_updates,
             )
         )
 
@@ -269,6 +283,8 @@ class UserDataStore:
             or settings.performance_mode not in PERFORMANCE_PROFILES
         ):
             raise ValueError("performance_mode must be a supported profile")
+        if not isinstance(settings.pause_background_ui_updates, bool):
+            raise ValueError("pause_background_ui_updates must be a boolean")
         if settings.trigger_label is not None and (
             not isinstance(settings.trigger_label, str)
             or not settings.trigger_label.strip()
