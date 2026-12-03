@@ -10,6 +10,10 @@ from typing import Any
 
 from friday_gestures.features import FEATURE_COUNT, FeatureVector
 from friday_gestures.paths import user_data_dir
+from friday_gestures.performance import (
+    DEFAULT_PERFORMANCE_MODE,
+    PERFORMANCE_PROFILES,
+)
 
 
 OTHER_GESTURE = "Other / unknown"
@@ -40,6 +44,7 @@ class GestureSettings:
     trigger_timeout_seconds: float = DEFAULT_TRIGGER_TIMEOUT_SECONDS
     play_confirm_sound: bool = DEFAULT_PLAY_CONFIRM_SOUND
     trigger_label: str | None = None
+    performance_mode: str = DEFAULT_PERFORMANCE_MODE
 
 
 class UserDataStore:
@@ -179,6 +184,16 @@ class UserDataStore:
             raise ValueError(
                 f"Invalid play_confirm_sound setting: {self.settings_path}"
             )
+        performance_mode = data.get(
+            "performance_mode", DEFAULT_PERFORMANCE_MODE
+        )
+        if (
+            not isinstance(performance_mode, str)
+            or performance_mode not in PERFORMANCE_PROFILES
+        ):
+            raise ValueError(
+                f"Invalid performance_mode setting: {self.settings_path}"
+            )
 
         return GestureSettings(
             max_distance=max_distance,
@@ -187,6 +202,7 @@ class UserDataStore:
             trigger_timeout_seconds=trigger_timeout_seconds,
             play_confirm_sound=play_confirm_sound,
             trigger_label=trigger_label,
+            performance_mode=performance_mode,
         )
 
     def save_settings(self, settings: GestureSettings) -> None:
@@ -201,6 +217,7 @@ class UserDataStore:
                 "neighbors_per_class": settings.neighbors_per_class,
                 "trigger_timeout_seconds": settings.trigger_timeout_seconds,
                 "play_confirm_sound": settings.play_confirm_sound,
+                "performance_mode": settings.performance_mode,
             },
         )
 
@@ -219,6 +236,7 @@ class UserDataStore:
                 trigger_timeout_seconds=settings.trigger_timeout_seconds,
                 play_confirm_sound=settings.play_confirm_sound,
                 trigger_label=label,
+                performance_mode=settings.performance_mode,
             )
         )
 
@@ -246,6 +264,11 @@ class UserDataStore:
             raise ValueError("trigger_timeout_seconds must be greater than zero")
         if not isinstance(settings.play_confirm_sound, bool):
             raise ValueError("play_confirm_sound must be a boolean")
+        if (
+            not isinstance(settings.performance_mode, str)
+            or settings.performance_mode not in PERFORMANCE_PROFILES
+        ):
+            raise ValueError("performance_mode must be a supported profile")
         if settings.trigger_label is not None and (
             not isinstance(settings.trigger_label, str)
             or not settings.trigger_label.strip()

@@ -54,6 +54,7 @@ class UserDataStoreTests(unittest.TestCase):
                 trigger_timeout_seconds=1.5,
                 play_confirm_sound=False,
                 trigger_label="peace",
+                performance_mode="efficiency",
             )
 
             store.save_settings(settings)
@@ -78,6 +79,19 @@ class UserDataStoreTests(unittest.TestCase):
         self.assertEqual(5, settings.neighbors_per_class)
         self.assertEqual(1.0, settings.trigger_timeout_seconds)
         self.assertTrue(settings.play_confirm_sound)
+        self.assertEqual("balanced", settings.performance_mode)
+
+    def test_rejects_unknown_performance_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            store = UserDataStore(Path(temporary_directory))
+            store.settings_path.parent.mkdir(parents=True, exist_ok=True)
+            store.settings_path.write_text(
+                json.dumps({"version": 1, "performance_mode": "turbo"}),
+                encoding="utf-8",
+            )
+
+            with self.assertRaises(ValueError):
+                store.load_settings()
 
     def test_rejects_invalid_persisted_settings(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

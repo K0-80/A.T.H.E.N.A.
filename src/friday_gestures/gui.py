@@ -12,6 +12,7 @@ from typing import Callable, Protocol, Sequence
 
 import cv2
 import mediapipe as mp
+import psutil
 from PIL import Image, ImageTk
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
@@ -25,6 +26,7 @@ from friday_gestures.classifier import (
 )
 from friday_gestures.features import FeatureVector, normalize_landmarks
 from friday_gestures.models import ensure_model_path
+from friday_gestures.performance import PERFORMANCE_PROFILES
 from friday_gestures.stability import GestureStabilizer, GestureTriggerWindow
 from friday_gestures.storage import (
     GestureDataset,
@@ -277,6 +279,15 @@ class GestureLab:
         self.display_frame: cv2.typing.MatLike | None = None
         self.camera_image_item: int | None = None
         self.resize_callback: str | None = None
+        self.performance_lock = threading.Lock()
+        self.inference_count = 0
+        self.latest_processing_ms = 0.0
+        self.latest_camera_resolution: tuple[int, int] | None = None
+        self.performance_sampled_at = time.monotonic()
+        self.performance_sampled_frames = 0
+        self.resource_process = psutil.Process()
+        self.resource_process.cpu_percent(interval=None)
+        self.logical_cpu_count = max(1, psutil.cpu_count(logical=True) or 1)
 
         model_path = ensure_model_path()
         self.capture = cv2.VideoCapture(camera_index)
@@ -286,8 +297,9 @@ class GestureLab:
                 f"Could not open camera {camera_index}. Check that it is connected "
                 "and not in use by another app."
             )
-        self.capture.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-        self.capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+        initial_profile = PERFORMANCE_PROFILES[self.settings.performance_mode]
+        self.capture.set(cv2.CAP_PROP_FRAME_WIDTH, initial_profile.width)
+        self.capture.set(cv2.CAP_PROP_FRAME_HEIGHT, initial_profile.height)
         self.capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
         options = vision.HandLandmarkerOptions(
@@ -314,6 +326,7 @@ class GestureLab:
         self.camera_thread.start()
         self._update_frame()
         self._poll_action_output()
+        self.root.after(1000, self._update_performance_metrics)
 
     def _create_classifier(
         self, samples: Sequence[GestureSample]
@@ -693,6 +706,56 @@ class GestureLab:
         )
         self.settings_status_label.pack(side="right")
 
+        self.resource_usage_label = tk.Label(
+            parent,
+            text="Measuring app resource use...",
+            bg=PANEL,
+            fg=MUTED,
+            anchor="w",
+            justify="left",
+            font=("Segoe UI", 8),
+        )
+        self.resource_usage_label.pack(fill="x", pady=(0, 7))
+
+        self.performance_mode_var = tk.StringVar(
+            value=self.settings.performance_mode.title()
+        )
+        performance_row = tk.Frame(parent, bg=PANEL)
+        performance_row.pack(fill="x", pady=(0, 5))
+        tk.Label(
+            performance_row,
+            text="Resource profile",
+            bg=PANEL,
+            fg=TEXT,
+            anchor="w",
+            font=("Segoe UI", 9),
+        ).pack(side="left", fill="x", expand=True)
+        performance_selector = ttk.Combobox(
+            performance_row,
+            textvariable=self.performance_mode_var,
+            values=("Efficiency", "Balanced", "Performance"),
+            state="readonly",
+            style="Latte.TCombobox",
+            width=14,
+        )
+        performance_selector.pack(side="right")
+        performance_selector.bind(
+            "<<ComboboxSelected>>", self._apply_performance_mode
+        )
+        tk.Label(
+            parent,
+            text=(
+                "Efficiency: 320x240 at 10 FPS; Balanced: 640x480 at 30 FPS; "
+                "Performance: 1280x720 at 60 FPS. Higher profiles use more CPU "
+                "and memory."
+            ),
+            bg=PANEL,
+            fg=MUTED,
+            wraplength=360,
+            justify="left",
+            font=("Segoe UI", 8),
+        ).pack(anchor="w", pady=(0, 5))
+
         self.setting_vars = {
             "max_distance": tk.StringVar(value=f"{self.settings.max_distance:g}"),
             "min_class_margin": tk.StringVar(
@@ -800,6 +863,23 @@ class GestureLab:
         if not self._save_and_apply_settings(updated_settings):
             self.confirm_sound_setting.set(self.settings.play_confirm_sound)
 
+    def _apply_performance_mode(self, _event=None):
+        performance_mode = self.performance_mode_var.get().casefold()
+        if performance_mode not in PERFORMANCE_PROFILES:
+            self.performance_mode_var.set(self.settings.performance_mode.title())
+            self._set_settings_status("Invalid", RED)
+            self._log(
+                f"SETTINGS ERROR: Unsupported performance profile: {performance_mode}"
+            )
+            return "break"
+        updated_settings = replace(
+            self.settings,
+            performance_mode=performance_mode,
+        )
+        if not self._save_and_apply_settings(updated_settings):
+            self.performance_mode_var.set(self.settings.performance_mode.title())
+        return "break"
+
     def _save_and_apply_settings(self, updated_settings: GestureSettings) -> bool:
         if updated_settings == self.settings:
             self._set_settings_status("Saved", GREEN)
@@ -837,6 +917,7 @@ class GestureLab:
         return True
 
     def _restore_setting_fields(self) -> None:
+        self.performance_mode_var.set(self.settings.performance_mode.title())
         self.setting_vars["max_distance"].set(f"{self.settings.max_distance:g}")
         self.setting_vars["min_class_margin"].set(
             f"{self.settings.min_class_margin:g}"
@@ -851,6 +932,50 @@ class GestureLab:
     def _set_settings_status(self, text: str, color: str) -> None:
         self.settings_status.set(text)
         self.settings_status_label.configure(fg=color)
+
+    def _update_performance_metrics(self) -> None:
+        if self.closed:
+            return
+        try:
+            cpu_percent = (
+                self.resource_process.cpu_percent(interval=None)
+                / self.logical_cpu_count
+            )
+            memory_bytes = self.resource_process.memory_info().rss
+            total_memory_bytes = psutil.virtual_memory().total
+            now = time.monotonic()
+            with self.performance_lock:
+                inference_count = self.inference_count
+                processing_ms = self.latest_processing_ms
+                resolution = self.latest_camera_resolution
+            elapsed = max(now - self.performance_sampled_at, 0.001)
+            measured_fps = (
+                inference_count - self.performance_sampled_frames
+            ) / elapsed
+            self.performance_sampled_at = now
+            self.performance_sampled_frames = inference_count
+            memory_percent = memory_bytes * 100.0 / total_memory_bytes
+            resolution_text = (
+                f"{resolution[0]}x{resolution[1]}"
+                if resolution is not None
+                else "starting"
+            )
+            self.resource_usage_label.configure(
+                text=(
+                    f"App CPU {cpu_percent:.1f}% of total capacity · RAM "
+                    f"{memory_bytes / (1024 * 1024):.0f} MB "
+                    f"({memory_percent:.2f}%) · Infer {measured_fps:.1f} FPS · "
+                    f"Proc {processing_ms:.0f} ms/frame · Camera {resolution_text} "
+                    "· GPU off"
+                ),
+                fg=MUTED,
+            )
+        except (psutil.Error, OSError) as error:
+            self.resource_usage_label.configure(
+                text=f"App resource usage unavailable: {error}",
+                fg=RED,
+            )
+        self.root.after(1000, self._update_performance_metrics)
 
     def _build_status_bar(self) -> None:
         status_bar = tk.Frame(self.root, bg=BACKGROUND, padx=20, pady=10)
@@ -1219,7 +1344,21 @@ class GestureLab:
 
     def _camera_loop(self) -> None:
         try:
+            applied_mode = self.settings.performance_mode
+            next_frame_at = time.monotonic()
             while not self.stop_camera.is_set():
+                performance_mode = self.settings.performance_mode
+                profile = PERFORMANCE_PROFILES[performance_mode]
+                if performance_mode != applied_mode:
+                    self.capture.set(cv2.CAP_PROP_FRAME_WIDTH, profile.width)
+                    self.capture.set(cv2.CAP_PROP_FRAME_HEIGHT, profile.height)
+                    applied_mode = performance_mode
+
+                delay = next_frame_at - time.monotonic()
+                if delay > 0 and self.stop_camera.wait(delay):
+                    break
+                frame_started_at = time.monotonic()
+                next_frame_at = frame_started_at + 1.0 / profile.max_fps
                 success, frame = self.capture.read()
                 if not success:
                     with self.frame_lock:
@@ -1227,6 +1366,7 @@ class GestureLab:
                     self.stop_camera.wait(0.03)
                     continue
 
+                processing_started_at = time.perf_counter()
                 frame = cv2.flip(frame, 1)
                 rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
@@ -1236,11 +1376,18 @@ class GestureLab:
                 )
                 self.last_timestamp_ms = timestamp_ms
                 result = self.landmarker.detect_for_video(image, timestamp_ms)
+                height, width = frame.shape[:2]
                 with self.frame_lock:
                     self.latest_frame = frame
                     self.latest_result = result
                     self.latest_frame_id += 1
                     self.camera_error = None
+                with self.performance_lock:
+                    self.inference_count += 1
+                    self.latest_processing_ms = (
+                        time.perf_counter() - processing_started_at
+                    ) * 1000.0
+                    self.latest_camera_resolution = (width, height)
         except (RuntimeError, cv2.error) as error:
             with self.frame_lock:
                 self.camera_error = f"Camera processing failed: {error}"

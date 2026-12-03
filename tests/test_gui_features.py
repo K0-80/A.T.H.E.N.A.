@@ -1,10 +1,13 @@
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
 from friday_gestures.audio import CONFIRM_SOUND_PATH, play_trigger_confirmation_sound
 from friday_gestures.gui import GestureLab
+from friday_gestures.performance import PERFORMANCE_PROFILES
 from friday_gestures.storage import (
     GestureDataset,
     GestureSettings,
@@ -26,6 +29,7 @@ class GestureLabFeatureTests(unittest.TestCase):
                 "trigger_timeout_seconds": Mock(),
                 "neighbors_per_class": Mock(),
             }
+            lab.performance_mode_var = Mock()
             lab.setting_vars["max_distance"].get.return_value = "0.31"
             lab._create_classifier = Mock(return_value=object())
             lab.stabilizer = object()
@@ -53,6 +57,7 @@ class GestureLabFeatureTests(unittest.TestCase):
                 "trigger_timeout_seconds": Mock(),
                 "neighbors_per_class": Mock(),
             }
+            lab.performance_mode_var = Mock()
             lab.setting_vars["min_class_margin"].get.return_value = "1.1"
             lab.settings_status = Mock()
             lab.settings_status_label = Mock()
@@ -67,6 +72,58 @@ class GestureLabFeatureTests(unittest.TestCase):
             )
             self.assertFalse(lab.store.settings_path.exists())
             lab.settings_status.set.assert_called_once_with("Error")
+
+    def test_performance_profile_changes_are_persisted_without_retraining(self) -> None:
+        lab = GestureLab.__new__(GestureLab)
+        lab.settings = GestureSettings()
+        lab.performance_mode_var = Mock()
+        lab.performance_mode_var.get.return_value = "Efficiency"
+        lab.store = Mock()
+        lab.confirm_sound_setting = Mock()
+        lab.settings_status = Mock()
+        lab.settings_status_label = Mock()
+        lab._log = Mock()
+        lab.classifier = object()
+        lab.dataset = Mock()
+
+        lab._apply_performance_mode()
+
+        self.assertEqual("efficiency", lab.settings.performance_mode)
+        lab.store.save_settings.assert_called_once_with(lab.settings)
+        self.assertEqual(320, PERFORMANCE_PROFILES[lab.settings.performance_mode].width)
+        self.assertEqual(10, PERFORMANCE_PROFILES[lab.settings.performance_mode].max_fps)
+
+    def test_resource_monitor_displays_app_cpu_memory_and_throughput(self) -> None:
+        lab = GestureLab.__new__(GestureLab)
+        lab.closed = False
+        lab.resource_process = Mock()
+        lab.resource_process.cpu_percent.return_value = 40.0
+        lab.resource_process.memory_info.return_value = Mock(
+            rss=100 * 1024 * 1024
+        )
+        lab.logical_cpu_count = 8
+        lab.performance_lock = threading.Lock()
+        lab.inference_count = 20
+        lab.latest_processing_ms = 35.0
+        lab.latest_camera_resolution = (640, 480)
+        lab.performance_sampled_at = time.monotonic() - 1
+        lab.performance_sampled_frames = 0
+        lab.resource_usage_label = Mock()
+        lab.root = Mock()
+
+        with patch(
+            "friday_gestures.gui.psutil.virtual_memory",
+            return_value=Mock(total=8 * 1024 * 1024 * 1024),
+        ):
+            lab._update_performance_metrics()
+
+        display_text = lab.resource_usage_label.configure.call_args.kwargs["text"]
+        self.assertIn("App CPU 5.0% of total capacity", display_text)
+        self.assertIn("RAM 100 MB", display_text)
+        self.assertIn("35 ms", display_text)
+        self.assertIn("Camera 640x480", display_text)
+        self.assertIn("GPU off", display_text)
+        lab.root.after.assert_called_once_with(1000, lab._update_performance_metrics)
 
     def test_confirmed_trigger_plays_sound_only_when_enabled(self) -> None:
         lab = GestureLab.__new__(GestureLab)

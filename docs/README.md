@@ -63,7 +63,11 @@ Commands run without a per-trigger confirmation while the global arm switch is o
 
 ## Recognition settings
 
-The scrollable **Settings** section lets you adjust the maximum landmark distance, minimum class margin, trigger-window duration, and number of nearest examples used per gesture class. Valid changes save and apply when you leave a field or press Enter. **Match** remains a diagnostic derived from distance, not a separate threshold. The confirmation-sound toggle is enabled by default; playback uses Windows' built-in sound player.
+The **Settings** section reports F.R.I.D.A.Y.'s process CPU share, resident RAM, measured inference FPS and processing time, and the camera's actual frame size. CPU is shown as a share of total logical CPU capacity; RAM includes the share of installed physical memory. This is app usage, not overall system usage. The current MediaPipe configuration uses CPU inference; GPU usage is off.
+
+Choose a resource profile to change camera resolution and cap inference rate. **Efficiency** requests 320x240 at 10 FPS, **Balanced** requests 640x480 at 30 FPS, and **Performance** requests 1280x720 at 60 FPS. Higher profiles can improve hand detail and responsiveness but use more CPU and memory. Efficiency may reduce reliability for small or distant hands. Settings save immediately. Camera backends may not support every requested resolution; the displayed actual frame size lets you verify what the camera applied.
+
+The other recognition controls adjust maximum landmark distance, minimum class margin, trigger-window duration, and nearest examples per gesture class. Valid changes save and apply when you leave a field or press Enter. **Match** remains a diagnostic derived from distance, not a separate threshold. The confirmation-sound toggle is enabled by default; playback uses Windows' built-in sound player.
 
 ## Local data and development
 
