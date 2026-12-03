@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from friday_gestures.audio import CONFIRM_SOUND_PATH, play_trigger_confirmation_sound
 from friday_gestures.camera_worker import PerformanceSnapshot
+from friday_gestures.cameras import CameraDevice
 from friday_gestures.gui import GestureLab
 from friday_gestures.performance import PERFORMANCE_PROFILES
 from friday_gestures.storage import (
@@ -172,6 +173,26 @@ class GestureLabFeatureTests(unittest.TestCase):
         self.assertFalse(
             self.store.load_settings().pause_background_ui_updates
         )
+
+    def test_camera_selection_is_persisted_and_sent_to_worker(self) -> None:
+        self.lab.camera_combo.setCurrentIndex(
+            self.lab.camera_combo.findData(2)
+        )
+
+        self.assertEqual(2, self.lab.settings.camera_index)
+        self.assertEqual(2, self.store.load_settings().camera_index)
+        self.assertEqual(2, self.lab.camera_worker._requested_camera_index)
+
+    def test_camera_discovery_updates_choices_without_overriding_saved_selection(
+        self,
+    ) -> None:
+        self.lab._set_camera_choices([CameraDevice(1, "DirectShow")])
+
+        self.assertEqual(
+            self.lab.settings.camera_index,
+            self.lab.camera_combo.currentData(),
+        )
+        self.assertEqual("Camera 1 (DirectShow)", self.lab.camera_combo.itemText(1))
 
     def test_audio_helper_uses_packaged_asset_asynchronously(self) -> None:
         self.assertTrue(CONFIRM_SOUND_PATH.is_file())

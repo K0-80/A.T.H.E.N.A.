@@ -65,6 +65,8 @@ python -m friday_gestures
 
 The first launch downloads and verifies the MediaPipe hand-landmark model. To choose another camera, run `python -m friday_gestures --camera-index 1`.
 
+In the app, open **Settings** to choose a camera. **Find cameras** probes available Windows camera indexes; if your webcam is not listed, you can still try another index from the selector. The selected index is saved. If the preview stays unavailable in an installed build, allow desktop apps to access the camera under **Windows Settings > Privacy & security > Camera**, then close other apps that may be using it.
+
 ## Build from source
 
 Clone the repository, then create the virtual environment and install the project as above. Run the tests with:
@@ -81,3 +83,12 @@ python -m build
 ```
 
 The wheel and source archive are written to `dist/`. This builds Python packages, not a Windows installer.
+
+To create a Windows application folder with PyInstaller, install it and build from the included spec file:
+
+```powershell
+python -m pip install pyinstaller
+pyinstaller --noconfirm --clean ATHENA.spec
+```
+
+The app is written to `dist\ATHENA\ATHENA.exe`. Test it on a Windows machine without Python before packaging that folder with an installer. The spec collects MediaPipe and OpenCV files and disables UPX compression to keep the native camera backends intact.

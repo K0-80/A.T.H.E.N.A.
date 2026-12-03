@@ -38,7 +38,8 @@ from PySide6.QtWidgets import (
 )
 
 from friday_gestures.actions import launch_powershell
-from friday_gestures.camera_worker import CameraWorker
+from friday_gestures.camera_worker import CameraDiscoveryWorker, CameraWorker
+from friday_gestures.cameras import CameraDevice, MAX_CAMERA_INDEX
 from friday_gestures.classifier import UNKNOWN, CustomGestureClassifier
 from friday_gestures.models import ensure_model_path
 from friday_gestures.performance import PERFORMANCE_PROFILES
@@ -73,7 +74,7 @@ def _is_reserved_gesture_label(label: str) -> bool:
 class GestureLab(QMainWindow):
     def __init__(
         self,
-        camera_index: int = 0,
+        camera_index: int | None = None,
         *,
         store: UserDataStore | None = None,
         start_camera: bool = True,
@@ -88,6 +89,10 @@ class GestureLab(QMainWindow):
         self.dataset: GestureDataset = self.store.load_dataset()
         self.actions = self.store.load_actions()
         self.settings = self.store.load_settings()
+        if camera_index is not None:
+            if camera_index < 0:
+                raise ValueError("Camera index must be non-negative.")
+            self.settings = replace(self.settings, camera_index=camera_index)
         valid_trigger = self.settings.trigger_label
         if (
             valid_trigger not in self.dataset.labels
@@ -112,6 +117,7 @@ class GestureLab(QMainWindow):
         self._logical_cpu_count = max(1, psutil.cpu_count(logical=True) or 1)
         self._performance_sampled_at = time.monotonic()
         self._performance_sampled_frames = 0
+        self._camera_discovery_worker: CameraDiscoveryWorker | None = None
 
         self._build_ui()
         self._connect_ui()
@@ -121,7 +127,7 @@ class GestureLab(QMainWindow):
 
         model_path = ensure_model_path() if start_camera else Path()
         self.camera_worker = CameraWorker(
-            camera_index,
+            self.settings.camera_index,
             model_path,
             self.settings,
             self.classifier,
@@ -405,6 +411,27 @@ class GestureLab(QMainWindow):
             self.performance_combo.addItem(label, key)
         self._set_combo_data(self.performance_combo, self.settings.performance_mode)
         form.addRow("Resource profile", self.performance_combo)
+
+        camera_row = QWidget()
+        camera_row_layout = QHBoxLayout(camera_row)
+        camera_row_layout.setContentsMargins(0, 0, 0, 0)
+        camera_row_layout.setSpacing(6)
+        self.camera_combo = QComboBox()
+        self.camera_combo.view().setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.camera_combo.setMinimumContentsLength(22)
+        self.camera_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.refresh_cameras_button = QPushButton("Find cameras")
+        camera_row_layout.addWidget(self.camera_combo, 1)
+        camera_row_layout.addWidget(self.refresh_cameras_button)
+        for index in range(MAX_CAMERA_INDEX):
+            self.camera_combo.addItem(f"Camera {index}", index)
+        self._set_combo_data(self.camera_combo, self.settings.camera_index)
+        form.addRow("Camera", camera_row)
+
         layout.addLayout(form)
 
         profile_hint = QLabel(
@@ -478,6 +505,8 @@ class GestureLab(QMainWindow):
         self.performance_combo.currentIndexChanged.connect(
             self._apply_performance_mode
         )
+        self.camera_combo.currentIndexChanged.connect(self._apply_camera_selection)
+        self.refresh_cameras_button.clicked.connect(self._refresh_camera_devices)
         self.sound_checkbox.toggled.connect(self._apply_sound_setting)
         self.pause_background_checkbox.toggled.connect(
             self._apply_background_setting
@@ -892,6 +921,73 @@ class GestureLab(QMainWindow):
         if not self._save_and_apply_settings(updated):
             self._set_combo_data(self.performance_combo, self.settings.performance_mode)
 
+    def _apply_camera_selection(self, _index: int = -1) -> None:
+        camera_index = self.camera_combo.currentData()
+        if (
+            not isinstance(camera_index, int)
+            or camera_index == self.settings.camera_index
+        ):
+            return
+        updated = replace(self.settings, camera_index=camera_index)
+        if not self._save_and_apply_settings(updated):
+            self._set_combo_data(self.camera_combo, self.settings.camera_index)
+            return
+        self._log(f"Switching to camera {camera_index}...")
+
+    def _refresh_camera_devices(self) -> None:
+        if (
+            self._camera_discovery_worker is not None
+            and self._camera_discovery_worker.isRunning()
+        ):
+            return
+        self.refresh_cameras_button.setEnabled(False)
+        self.refresh_cameras_button.setText("Finding...")
+        self._camera_discovery_worker = CameraDiscoveryWorker(
+            self.camera_worker.active_camera_index(),
+            parent=self,
+        )
+        self._camera_discovery_worker.camerasFound.connect(
+            self._set_camera_choices
+        )
+        self._camera_discovery_worker.errorOccurred.connect(
+            self._handle_camera_discovery_error
+        )
+        self._camera_discovery_worker.finished.connect(
+            self._camera_discovery_finished
+        )
+        self._camera_discovery_worker.start()
+
+    def _set_camera_choices(self, devices: list[CameraDevice]) -> None:
+        detected = {device.index: device for device in devices}
+        current_index = self.settings.camera_index
+        self.camera_combo.blockSignals(True)
+        self.camera_combo.clear()
+        camera_count = max(MAX_CAMERA_INDEX, current_index + 1)
+        for index in range(camera_count):
+            device = detected.get(index)
+            label = device.label if device is not None else f"Camera {index} (try)"
+            self.camera_combo.addItem(label, index)
+        self._set_combo_data(self.camera_combo, current_index)
+        self.camera_combo.blockSignals(False)
+        if devices:
+            self._log(
+                "Detected cameras: "
+                + ", ".join(device.label for device in devices)
+            )
+        else:
+            self._log(
+                "No cameras detected. Select a camera index to try and check "
+                "Windows Settings > Privacy & security > Camera."
+            )
+
+    def _handle_camera_discovery_error(self, message: str) -> None:
+        self._log(message)
+
+    def _camera_discovery_finished(self) -> None:
+        self.refresh_cameras_button.setEnabled(True)
+        self.refresh_cameras_button.setText("Find cameras")
+        self._camera_discovery_worker = None
+
     def _apply_sound_setting(self, enabled: bool) -> None:
         updated = replace(self.settings, play_confirm_sound=enabled)
         if not self._save_and_apply_settings(updated):
@@ -925,10 +1021,13 @@ class GestureLab(QMainWindow):
             getattr(updated, key) != getattr(self.settings, key)
             for key in ("max_distance", "min_class_margin", "neighbors_per_class")
         )
+        camera_changed = updated.camera_index != self.settings.camera_index
         self.settings = updated
         if classifier_changed:
             self.classifier = self._create_classifier(self.dataset.samples)
         self._configure_worker(reset_stabilizer=classifier_changed)
+        if camera_changed and hasattr(self, "camera_worker"):
+            self.camera_worker.select_camera(updated.camera_index)
         self._restore_settings_controls()
         self.settings_status_label.setText("Saved")
         self.settings_status_label.setStyleSheet(f"color: {BLACK};")
@@ -958,6 +1057,7 @@ class GestureLab(QMainWindow):
             widget.setValue(value)
             widget.blockSignals(False)
         self._set_combo_data(self.performance_combo, self.settings.performance_mode)
+        self._set_combo_data(self.camera_combo, self.settings.camera_index)
         self.sound_checkbox.setChecked(self.settings.play_confirm_sound)
         self.pause_background_checkbox.setChecked(
             self.settings.pause_background_ui_updates

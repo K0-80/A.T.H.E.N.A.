@@ -55,6 +55,7 @@ class UserDataStoreTests(unittest.TestCase):
                 play_confirm_sound=False,
                 trigger_label="peace",
                 performance_mode="efficiency",
+                camera_index=2,
             )
 
             store.save_settings(settings)
@@ -81,6 +82,7 @@ class UserDataStoreTests(unittest.TestCase):
         self.assertTrue(settings.play_confirm_sound)
         self.assertEqual("balanced", settings.performance_mode)
         self.assertTrue(settings.pause_background_ui_updates)
+        self.assertEqual(0, settings.camera_index)
 
     def test_rejects_unknown_performance_profile(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -88,6 +90,18 @@ class UserDataStoreTests(unittest.TestCase):
             store.settings_path.parent.mkdir(parents=True, exist_ok=True)
             store.settings_path.write_text(
                 json.dumps({"version": 1, "performance_mode": "turbo"}),
+                encoding="utf-8",
+            )
+
+            with self.assertRaises(ValueError):
+                store.load_settings()
+
+    def test_rejects_negative_camera_index(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            store = UserDataStore(Path(temporary_directory))
+            store.settings_path.parent.mkdir(parents=True, exist_ok=True)
+            store.settings_path.write_text(
+                json.dumps({"version": 1, "camera_index": -1}),
                 encoding="utf-8",
             )
 

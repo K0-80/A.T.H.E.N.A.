@@ -14,6 +14,11 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
 from friday_gestures.audio import play_trigger_confirmation_sound
+from friday_gestures.cameras import (
+    CAMERA_BACKENDS,
+    discover_cameras,
+    open_camera,
+)
 from friday_gestures.classifier import CustomGestureClassifier
 from friday_gestures.features import FeatureVector, Landmark3D
 from friday_gestures.performance import PERFORMANCE_PROFILES
@@ -26,6 +31,23 @@ class PerformanceSnapshot:
     inference_count: int
     processing_ms: float
     camera_resolution: tuple[int, int] | None
+
+
+class CameraDiscoveryWorker(QThread):
+    camerasFound = Signal(object)
+    errorOccurred = Signal(str)
+
+    def __init__(self, active_index: int | None, parent=None) -> None:
+        super().__init__(parent)
+        self.active_index = active_index
+
+    def run(self) -> None:
+        try:
+            self.camerasFound.emit(
+                discover_cameras(active_index=self.active_index)
+            )
+        except cv2.error as error:
+            self.errorOccurred.emit(f"Could not scan cameras: {error}")
 
 
 class CameraWorker(QThread):
@@ -46,6 +68,7 @@ class CameraWorker(QThread):
     ) -> None:
         super().__init__(parent)
         self.camera_index = camera_index
+        self._requested_camera_index = camera_index
         self.model_path = model_path
         self.engine = RecognitionEngine(
             settings,
@@ -54,6 +77,7 @@ class CameraWorker(QThread):
             dataset_dirty=dataset_dirty,
         )
         self._stop_requested = threading.Event()
+        self._camera_changed = threading.Event()
         self._lock = threading.Lock()
         self._preview_enabled = True
         self._latest_frame: QImage | None = None
@@ -62,6 +86,18 @@ class CameraWorker(QThread):
         self._inference_count = 0
         self._processing_ms = 0.0
         self._camera_resolution: tuple[int, int] | None = None
+        self._camera_backend: str | None = None
+
+    def select_camera(self, camera_index: int) -> None:
+        if camera_index < 0:
+            raise ValueError("camera_index must be non-negative")
+        with self._lock:
+            self._requested_camera_index = camera_index
+        self._camera_changed.set()
+
+    def active_camera_index(self) -> int | None:
+        with self._lock:
+            return self.camera_index if self._camera_backend is not None else None
 
     def configure(
         self,
@@ -107,28 +143,17 @@ class CameraWorker(QThread):
 
     def stop(self, timeout_ms: int = 5000) -> bool:
         self._stop_requested.set()
+        self._camera_changed.set()
         if not self.isRunning():
             return True
         return self.wait(timeout_ms)
 
     def run(self) -> None:
-        capture = cv2.VideoCapture(self.camera_index)
+        capture = None
         landmarker = None
-        if not capture.isOpened():
-            capture.release()
-            self.errorOccurred.emit(
-                f"Could not open camera {self.camera_index}. Check that it is "
-                "connected and not in use by another app."
-            )
-            return
-
         try:
-            settings = self.engine.settings()
-            profile = PERFORMANCE_PROFILES[settings.performance_mode]
-            capture.set(cv2.CAP_PROP_FRAME_WIDTH, profile.width)
-            capture.set(cv2.CAP_PROP_FRAME_HEIGHT, profile.height)
-            capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-
+            if not self.model_path.is_file():
+                raise OSError(f"Hand landmark model not found: {self.model_path}")
             options = vision.HandLandmarkerOptions(
                 base_options=mp_python.BaseOptions(
                     model_asset_path=str(self.model_path)
@@ -141,11 +166,74 @@ class CameraWorker(QThread):
             )
             landmarker = vision.HandLandmarker.create_from_options(options)
 
+            settings = self.engine.settings()
+            profile = PERFORMANCE_PROFILES[settings.performance_mode]
             applied_mode = settings.performance_mode
             next_frame_at = time.monotonic()
             next_preview_at = 0.0
+            next_open_attempt_at = 0.0
+            failed_reads = 0
+            first_frame = None
             last_timestamp_ms = -1
+            last_error = None
             while not self._stop_requested.is_set():
+                with self._lock:
+                    requested_camera_index = self._requested_camera_index
+                    camera_changed = requested_camera_index != self.camera_index
+                    if camera_changed:
+                        self.camera_index = requested_camera_index
+                        self._camera_backend = None
+                        self._camera_changed.clear()
+
+                if camera_changed:
+                    if capture is not None:
+                        capture.release()
+                        capture = None
+                    first_frame = None
+                    failed_reads = 0
+                    next_open_attempt_at = 0.0
+
+                if capture is None:
+                    now = time.monotonic()
+                    if now < next_open_attempt_at:
+                        self._camera_changed.wait(
+                            min(0.1, next_open_attempt_at - now)
+                        )
+                        self._camera_changed.clear()
+                        continue
+                    opened = open_camera(
+                        self.camera_index,
+                        profile.width,
+                        profile.height,
+                    )
+                    if opened is None:
+                        backend_names = ", ".join(
+                            name for name, _backend in CAMERA_BACKENDS
+                        )
+                        error_message = (
+                            f"Could not open camera {self.camera_index} using "
+                            f"{backend_names}. Check Windows Settings > Privacy & "
+                            "security > Camera and allow desktop apps to access "
+                            "the camera; close any other app using it."
+                        )
+                        if error_message != last_error:
+                            self.errorOccurred.emit(error_message)
+                            last_error = error_message
+                        with self._lock:
+                            self._camera_error = error_message
+                            self._latest_frame = None
+                        next_open_attempt_at = time.monotonic() + 1.0
+                        continue
+                    capture, first_frame, backend_name = opened
+                    with self._lock:
+                        self._camera_backend = backend_name
+                        self._camera_error = None
+                    last_error = None
+                    self.statusMessage.emit(
+                        f"Connected to camera {self.camera_index} "
+                        f"({backend_name})."
+                    )
+
                 settings = self.engine.settings()
                 profile = PERFORMANCE_PROFILES[settings.performance_mode]
                 if settings.performance_mode != applied_mode:
@@ -158,12 +246,31 @@ class CameraWorker(QThread):
                     break
                 frame_started_at = time.monotonic()
                 next_frame_at = frame_started_at + 1.0 / profile.max_fps
-                success, frame = capture.read()
-                if not success:
-                    with self._lock:
-                        self._camera_error = "Camera read failed."
-                    self._stop_requested.wait(0.03)
-                    continue
+                if first_frame is not None:
+                    frame = first_frame
+                    first_frame = None
+                else:
+                    success, frame = capture.read()
+                    if not success or frame is None:
+                        failed_reads += 1
+                        if failed_reads >= 3:
+                            capture.release()
+                            capture = None
+                            with self._lock:
+                                self._camera_backend = None
+                            message = (
+                                f"Camera {self.camera_index} stopped returning "
+                                "frames; attempting to reconnect."
+                            )
+                            if message != last_error:
+                                self.errorOccurred.emit(message)
+                                last_error = message
+                            with self._lock:
+                                self._camera_error = message
+                                self._latest_frame = None
+                        self._stop_requested.wait(0.03)
+                        continue
+                    failed_reads = 0
 
                 processing_started_at = time.perf_counter()
                 frame = cv2.flip(frame, 1)
@@ -228,7 +335,8 @@ class CameraWorker(QThread):
         except (OSError, RuntimeError, ValueError, cv2.error) as error:
             self.errorOccurred.emit(f"Camera processing failed: {error}")
         finally:
-            capture.release()
+            if capture is not None:
+                capture.release()
             if landmarker is not None:
                 landmarker.close()
 

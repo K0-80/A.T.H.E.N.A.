@@ -47,6 +47,7 @@ class GestureSettings:
     trigger_label: str | None = None
     performance_mode: str = DEFAULT_PERFORMANCE_MODE
     pause_background_ui_updates: bool = DEFAULT_PAUSE_BACKGROUND_UI_UPDATES
+    camera_index: int = 0
 
 
 class UserDataStore:
@@ -205,6 +206,13 @@ class UserDataStore:
                 "Invalid pause_background_ui_updates setting: "
                 f"{self.settings_path}"
             )
+        camera_index = data.get("camera_index", 0)
+        if (
+            not isinstance(camera_index, int)
+            or isinstance(camera_index, bool)
+            or camera_index < 0
+        ):
+            raise ValueError(f"Invalid camera_index setting: {self.settings_path}")
 
         return GestureSettings(
             max_distance=max_distance,
@@ -215,6 +223,7 @@ class UserDataStore:
             trigger_label=trigger_label,
             performance_mode=performance_mode,
             pause_background_ui_updates=pause_background_ui_updates,
+            camera_index=camera_index,
         )
 
     def save_settings(self, settings: GestureSettings) -> None:
@@ -231,6 +240,7 @@ class UserDataStore:
                 "play_confirm_sound": settings.play_confirm_sound,
                 "performance_mode": settings.performance_mode,
                 "pause_background_ui_updates": settings.pause_background_ui_updates,
+                "camera_index": settings.camera_index,
             },
         )
 
@@ -251,6 +261,7 @@ class UserDataStore:
                 trigger_label=label,
                 performance_mode=settings.performance_mode,
                 pause_background_ui_updates=settings.pause_background_ui_updates,
+                camera_index=settings.camera_index,
             )
         )
 
@@ -285,6 +296,12 @@ class UserDataStore:
             raise ValueError("performance_mode must be a supported profile")
         if not isinstance(settings.pause_background_ui_updates, bool):
             raise ValueError("pause_background_ui_updates must be a boolean")
+        if (
+            not isinstance(settings.camera_index, int)
+            or isinstance(settings.camera_index, bool)
+            or settings.camera_index < 0
+        ):
+            raise ValueError("camera_index must be a non-negative integer")
         if settings.trigger_label is not None and (
             not isinstance(settings.trigger_label, str)
             or not settings.trigger_label.strip()
