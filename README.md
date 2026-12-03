@@ -1,39 +1,19 @@
 <div align="center">
   <h1>A.T.H.E.N.A.</h1>
-  <p><strong>Adaptive Tracking &amp; Hand-Event Navigation Assistant</strong></p>
-  <p>A Windows desktop app for training custom webcam hand poses and mapping a trigger-then-action gesture sequence to optional PowerShell commands.</p>
+<p><strong>A</strong>daptive <strong>T</strong>racking &amp; <strong>H</strong>and-<strong>E</strong>vent <strong>N</strong>avigation <strong>A</strong>ssistant</p>
 
-  <p>
-    <a href="https://github.com/K0-80/A.T.H.E.N.A./releases">
-      <img alt="Latest release" src="https://img.shields.io/github/v/release/K0-80/A.T.H.E.N.A.?style=flat-square&amp;label=latest%20release">
-    </a>
-    <a href="https://github.com/K0-80/A.T.H.E.N.A./releases">
-      <img alt="Total release downloads" src="https://img.shields.io/github/downloads/K0-80/A.T.H.E.N.A./total?style=flat-square&amp;label=downloads">
-    </a>
-    <a href="https://github.com/K0-80/A.T.H.E.N.A.">
-      <img alt="GitHub stars" src="https://img.shields.io/github/stars/K0-80/A.T.H.E.N.A.?style=flat-square&amp;label=stars">
-    </a>
-    <a href="https://github.com/K0-80/A.T.H.E.N.A./network/members">
-      <img alt="GitHub forks" src="https://img.shields.io/github/forks/K0-80/A.T.H.E.N.A.?style=flat-square&amp;label=forks">
-    </a>
-    <a href="https://github.com/K0-80/A.T.H.E.N.A./issues">
-      <img alt="Open issues" src="https://img.shields.io/github/issues/K0-80/A.T.H.E.N.A.?style=flat-square&amp;label=issues">
-    </a>
-  </p>
-
-  <img
-    width="900"
-    alt="A.T.H.E.N.A. gesture app interface"
-    src="https://github.com/user-attachments/assets/0ff5039b-88b7-4aa6-a865-1c3d37572983"
-  >
 </div>
 
-## Downloads
+  <p>A Windows desktop app for training custom webcam hand poses and mapping a trigger-then-action gesture sequence to optional PowerShell commands.
+   <a href="https://github.com/K0-80/A.T.H.E.N.A./releases">Download Here!</a>.
+  </p>
 
-<p>
-  <a href="https://github.com/K0-80/A.T.H.E.N.A./releases">Browse releases and downloads</a>.
-  There are no published releases yet (0 release downloads); the badge will update when release assets are available.
-</p>
+
+ 
+
+
+<img width="1102" height="719" alt="{1F7DF50F-FB7A-42DF-906F-1978DFB0F3E2}" src="https://github.com/user-attachments/assets/d9d76cbc-0ec0-4c3d-acfc-f25d55b861ae" />
+
 
 ## Technology and design
 
